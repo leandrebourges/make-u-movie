@@ -4,3 +4,4 @@ dist/
 src/server/films.json
 .vscode/
 Consignes/
+local.db
