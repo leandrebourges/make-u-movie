@@ -5,7 +5,7 @@
     "type": "module",
     "scripts": {
         "dev": "vite",
-        "server": "node --env-file=.env --watch src/server/index.ts",
+        "server": "node --env-file-if-exists=.env --watch src/server/index.ts",
         "build": "tsc -b && vite build",
         "preview": "vite preview"
     },
