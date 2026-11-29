@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Accueil } from './pages/Accueil';
+import type { SelectionContext } from './pages/Accueil';
+
 
 const pages = [
     { id: 'accueil', label: 'Accueil', Page: Accueil },
@@ -7,6 +9,7 @@ const pages = [
 
 export function Menu() {
     const [hash, setHash] = useState(window.location.hash.slice(1));
+    const [selectionContext, setSelectionContext] = useState<SelectionContext | null>(null);
     useEffect(() => {
         const onChange = () => setHash(window.location.hash.slice(1));
         window.addEventListener('hashchange', onChange);
