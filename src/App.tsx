@@ -1,4 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { SoireePage } from './client/SoireePage';
+import type { MovieForRanking, VoteChoice } from './client/ranking';
+import { Accueil, type SelectionContext } from './pages/Accueil';
 
 type Member = {
     id: string;
@@ -10,6 +13,16 @@ type Party = {
     name: string;
     date: string;
     members: Member[];
+    proposals: Proposal[];
+};
+
+type Proposal = {
+    movieId: number;
+    title: string;
+    year: string;
+    poster: string | null;
+    memberId: string;
+    memberName: string;
 };
 
 type PartySummary = {
@@ -20,7 +33,7 @@ type PartySummary = {
 };
 
 type Route = {
-    page: 'home' | 'create' | 'join' | 'party';
+    page: 'home' | 'search' | 'create' | 'join' | 'party' | 'demo';
     partyId?: string;
 };
 
@@ -30,10 +43,14 @@ function readRoute(): Route {
         return { page: 'party', partyId: decodeURIComponent(partyMatch[1]) };
     }
 
-    const page = window.location.hash.slice(2);
-    if (page === 'create' || page === 'join') {
+    const page = window.location.hash.startsWith('#/')
+        ? window.location.hash.slice(2)
+        : window.location.hash.slice(1);
+    if (page === 'create' || page === 'join' || page === 'search' || page === 'demo') {
         return { page };
     }
+    if (page === 'accueil') return { page: 'search' };
+    if (page === 'soiree-test') return { page: 'demo' };
 
     return { page: 'home' };
 }
@@ -68,6 +85,7 @@ function formatDate(date: string): string {
 
 export default function App() {
     const [route, setRoute] = useState<Route>(() => readRoute());
+    const [selectionContext, setSelectionContext] = useState<SelectionContext | null>(null);
 
     useEffect(() => {
         const updateRoute = () => setRoute(readRoute());
@@ -85,6 +103,12 @@ export default function App() {
         setRoute({ page: 'party', partyId: id });
     }
 
+    function openSearch(context: SelectionContext | null = null) {
+        setSelectionContext(context);
+        window.location.hash = '/search';
+        setRoute({ page: 'search' });
+    }
+
     return (
         <div className="app-shell">
             <header className="site-header">
@@ -93,8 +117,14 @@ export default function App() {
                     <span>MAKE<span className="brand-accent">u</span>MOVIE</span>
                 </a>
                 <nav aria-label="Menu principal">
+                    <button className={route.page === 'search' ? 'nav-link active' : 'nav-link'} onClick={() => openSearch()}>
+                        Films
+                    </button>
                     <button className={route.page === 'join' ? 'nav-link active' : 'nav-link'} onClick={() => navigate('join')}>
                         Participer
+                    </button>
+                    <button className={route.page === 'demo' ? 'nav-link active' : 'nav-link'} onClick={() => navigate('demo')}>
+                        Démo votes
                     </button>
                     <button className="button button-small" onClick={() => navigate('create')}>
                         Créer une soirée
@@ -103,10 +133,30 @@ export default function App() {
             </header>
 
             <main>
-                {route.page === 'home' && <Home onCreate={() => navigate('create')} onJoin={() => navigate('join')} />}
+                {route.page === 'home' && <Home onCreate={() => navigate('create')} onJoin={() => navigate('join')} onSearch={() => openSearch()} />}
+                {route.page === 'search' && (
+                    <Accueil
+                        selectionContext={selectionContext}
+                        onCompleteSelection={() => {
+                            if (selectionContext) openParty(selectionContext.soireeId);
+                        }}
+                    />
+                )}
                 {route.page === 'create' && <CreateParty onCreated={openParty} />}
                 {route.page === 'join' && <PartyList onOpen={openParty} />}
-                {route.page === 'party' && route.partyId && <PartyPage partyId={route.partyId} onBack={() => navigate('join')} />}
+                {route.page === 'party' && route.partyId && (
+                    <PartyPage
+                        partyId={route.partyId}
+                        onBack={() => navigate('join')}
+                        onSearch={(party, member) => openSearch({
+                            soireeId: party.id,
+                            personneId: member.id,
+                            personneNom: member.name,
+                            soireeNom: party.name
+                        })}
+                    />
+                )}
+                {route.page === 'demo' && <VotingDemo />}
             </main>
 
             <footer>Une soirée, quelques amis, et le bon film.</footer>
@@ -114,13 +164,14 @@ export default function App() {
     );
 }
 
-function Home({ onCreate, onJoin }: { onCreate: () => void; onJoin: () => void }) {
+function Home({ onCreate, onJoin, onSearch }: { onCreate: () => void; onJoin: () => void; onSearch: () => void }) {
     return (
         <section className="hero">
             <p className="eyebrow">VOTRE PROCHAINE SOIRÉE CINÉ</p>
             <h1>Le film parfait<br />se trouve <span>ensemble.</span></h1>
             <p className="hero-copy">Organisez une soirée cinéma et retrouvez vos amis autour d'une sélection qui vous ressemble.</p>
             <div className="hero-actions">
+                <button className="button" onClick={onSearch}>Rechercher un film</button>
                 <button className="button" onClick={onCreate}>Créer une soirée <span aria-hidden="true">→</span></button>
                 <button className="button button-secondary" onClick={onJoin}>Rejoindre une soirée</button>
             </div>
@@ -259,7 +310,15 @@ function PartyList({ onOpen }: { onOpen: (id: string) => void }) {
     );
 }
 
-function PartyPage({ partyId, onBack }: { partyId: string; onBack: () => void }) {
+function PartyPage({
+    partyId,
+    onBack,
+    onSearch
+}: {
+    partyId: string;
+    onBack: () => void;
+    onSearch: (party: Party, member: Member) => void;
+}) {
     const [party, setParty] = useState<Party | null>(null);
     const [selectedMemberId, setSelectedMemberId] = useState('');
     const [activeMember, setActiveMember] = useState<Member | null>(null);
@@ -328,11 +387,16 @@ function PartyPage({ partyId, onBack }: { partyId: string; onBack: () => void })
                             ))}
                         </div>
                         {activeMember ? (
-                            <div className="identity-success" role="status">
-                                <span className="success-check">✓</span>
-                                Tu participes en tant que <strong>{activeMember.name}</strong>.
-                                <button className="text-button" onClick={() => setActiveMember(null)}>Changer</button>
-                            </div>
+                            <>
+                                <div className="identity-success" role="status">
+                                    <span className="success-check">✓</span>
+                                    Tu participes en tant que <strong>{activeMember.name}</strong>.
+                                    <button className="text-button" onClick={() => setActiveMember(null)}>Changer</button>
+                                </div>
+                                <button className="button proposal-button" onClick={() => onSearch(party, activeMember)}>
+                                    Rechercher un film pour cette soirée
+                                </button>
+                            </>
                         ) : (
                             <form className="identity-form" onSubmit={chooseIdentity}>
                                 <label className="field">
@@ -347,8 +411,67 @@ function PartyPage({ partyId, onBack }: { partyId: string; onBack: () => void })
                             </form>
                         )}
                     </div>
+                    <section className="members-card proposals-card">
+                        <h2>Films proposés</h2>
+                        {party.proposals.length === 0 ? (
+                            <p>Aucun film proposé pour le moment.</p>
+                        ) : (
+                            <ul className="proposal-list">
+                                {party.proposals.map((proposal) => (
+                                    <li key={proposal.movieId}>
+                                        {proposal.poster && <img src={proposal.poster} alt="" />}
+                                        <span><strong>{proposal.title}</strong> ({proposal.year || 'année inconnue'})</span>
+                                        <small>proposé par {proposal.memberName}</small>
+                                    </li>
+                                ))}
+                            </ul>
+                        )}
+                    </section>
                 </>
             )}
+        </section>
+    );
+}
+
+function VotingDemo() {
+    const members = [
+        { id: 1, name: 'Alice' },
+        { id: 2, name: 'Sam' }
+    ];
+    const [activeMemberId, setActiveMemberId] = useState(1);
+    const [movies, setMovies] = useState<MovieForRanking[]>([
+        { id: 1, title: 'Film récent', releaseYear: 2026, votes: [{ memberId: 1, choice: 'oui' }] },
+        { id: 2, title: 'Film ancien', releaseYear: 2020, votes: [{ memberId: 1, choice: 'oui' }] },
+        { id: 3, title: 'Autre film', releaseYear: 2024, votes: [{ memberId: 1, choice: 'non' }] }
+    ]);
+
+    function handleVote(movieId: number, choice: VoteChoice) {
+        setMovies((currentMovies) => currentMovies.map((movie) => {
+            if (movie.id !== movieId) return movie;
+            return {
+                ...movie,
+                votes: [
+                    ...movie.votes.filter((vote) => vote.memberId !== activeMemberId),
+                    { memberId: activeMemberId, choice }
+                ]
+            };
+        }));
+    }
+
+    return (
+        <section className="content">
+            <p className="eyebrow">DÉMONSTRATION</p>
+            <h1>Votes et classement</h1>
+            <p className="section-intro">Cette page de démonstration conserve les votes uniquement en mémoire.</p>
+            <SoireePage
+                name="Soirée test"
+                date="2026-11-29"
+                members={members}
+                movies={movies}
+                activeMemberId={activeMemberId}
+                onActiveMemberChange={setActiveMemberId}
+                onVote={handleVote}
+            />
         </section>
     );
 }
