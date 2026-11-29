@@ -1,10 +1,15 @@
 export type VoteChoice = 'oui' | 'non' | 'deja_vu';
 
+export type MovieVote = {
+    memberId: number;
+    choice: VoteChoice;
+};
+
 export type MovieForRanking = {
     id: number;
     title: string;
     releaseYear: number | null;
-    votes: VoteChoice[];
+    votes: MovieVote[];
 };
 
 export type RankedMovie = MovieForRanking & {
@@ -16,13 +21,13 @@ export function rankMovies(movies: MovieForRanking[]): RankedMovie[] {
     return movies
         .map((movie) => {
             const score = movie.votes.reduce((total, vote) => {
-                if (vote === 'oui') return total + 1;
-                if (vote === 'non') return total - 1;
+                if (vote.choice === 'oui') return total + 1;
+                if (vote.choice === 'non') return total - 1;
                 return total;
             }, 0);
 
             const alreadySeenCount = movie.votes.filter(
-                (vote) => vote === 'deja_vu'
+                (vote) => vote.choice === 'deja_vu'
             ).length;
 
             return { ...movie, score, alreadySeenCount };
