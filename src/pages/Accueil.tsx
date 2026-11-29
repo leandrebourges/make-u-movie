@@ -14,25 +14,45 @@ type Movie = {
 type FilmCardProp = {
     movie: Movie;
     onSelect: () => void;
+    onValidate?: () => void;
 }
 
-function FilmCard({ movie, onSelect }: FilmCardProp) {
+export type SelectionContext = {
+    soireeId: number;
+    personneId: number;
+    personneNom: string;
+    soireeNom: string;
+}
+
+type AccueilProps = {
+    selectionContext?: SelectionContext | null;
+    onCompleteSelection?: () => void;
+}
+
+function FilmCard({ movie, onSelect, onValidate }: FilmCardProp) {
     return (
-        <article className="movie" onClick={onSelect} role="button" style={{ cursor: 'pointer' }}>
-            {movie.poster ? (
-                <img src={movie.poster} alt={movie.title} className="poster" />
-            ) : (
-                <div className="poster">
-                    <strong> {movie.title} </strong>
-                </div>
+        <article className="movie">
+            <div onClick={onSelect} role="button" style={{ cursor: 'pointer' }}>
+                {movie.poster ? (
+                    <img src={movie.poster} alt={movie.title} className="poster" />
+                ) : (
+                    <div className="poster">
+                        <strong> {movie.title} </strong>
+                    </div>
+                )}
+                <h3>{movie.title}</h3>
+                <p className="year">{movie.year}</p>
+            </div>
+            {onValidate && (
+                <button type="button" onClick={onValidate}>
+                    Choisir ce film
+                </button>
             )}
-            <h3>{movie.title}</h3>
-            <p className="year">{movie.year}</p>
         </article>
     );
 }
 
-export function Accueil() {
+export function Accueil({ selectionContext = null, onCompleteSelection }: AccueilProps) {
     const [movies, setMovies] = useState<Movie[]>([]);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -86,6 +106,39 @@ export function Accueil() {
         }
     }
 
+    async function handleValidateMovie(movie: Movie) {
+        if (!selectionContext) return;
+        const confirmation = window.confirm('Voulez-vous vraiment choisir ce film ?');
+        if (!confirmation) {
+            return;
+        }
+        setLoading(true);
+        setError(null);
+        try {
+            const response = await fetch(`/api/soiree/${selectionContext.soireeId}/choix`, { //chemin a changer quand DB existera
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    personneId: selectionContext.personneId,
+                    filmId: movie.id,
+                }),
+            });
+            const data = await response.json();
+            if (!response.ok) {
+                setError(data.error || 'Une erreur est survenue.');
+                return;
+            }
+            setSelectedMovie(null);
+            onCompleteSelection?.();
+        }
+        catch {
+            setError('Impossible de contacter le serveur.');
+        }
+        finally {
+            setLoading(false);
+        }
+    }
+
     return (
         <main>
             <h1>MAKEuMOVIE</h1>
@@ -105,11 +158,12 @@ export function Accueil() {
                 <section>
                     <div className="movies">
                         {movies.map((movie) => (
-                            <FilmCard key={movie.id} movie={movie} onSelect={() => handleMovieSelection(movie.id)} />
+                            <FilmCard key={movie.id} movie={movie} onSelect={() => handleMovieSelection(movie.id)} onValidate={selectionContext ? () => handleValidateMovie(movie) : undefined} />
                         ))}
                     </div>
                 </section>
             )}
+
             {selectedMovie !== null && (
                 <section className="filmCard">
                     {selectedMovie.poster ? (
