@@ -6,9 +6,9 @@ type Movie = {
     title: string;
     year: string;
     poster: string | null;
-    overview?: string | null;
-    duration?: string;
-    genres?: string | null;
+    overview: string | null;
+    duration: string;
+    genres: string | null;
 };
 
 type FilmCardProp = {
@@ -32,7 +32,7 @@ type AccueilProps = {
 function FilmCard({ movie, onSelect, onValidate }: FilmCardProp) {
     return (
         <article className="movie">
-            <button className="movie-select" onClick={onSelect} type="button">
+            <div onClick={onSelect} role="button" style={{ cursor: 'pointer' }}>
                 {movie.poster ? (
                     <img src={movie.poster} alt={movie.title} className="poster" />
                 ) : (
@@ -42,9 +42,9 @@ function FilmCard({ movie, onSelect, onValidate }: FilmCardProp) {
                 )}
                 <h3>{movie.title}</h3>
                 <p className="year">{movie.year}</p>
-            </button>
+            </div>
             {onValidate && (
-                <button className="button" type="button" onClick={onValidate}>
+                <button type="button" onClick={onValidate}>
                     Choisir ce film
                 </button>
             )}
@@ -67,23 +67,14 @@ export function Accueil({ selectionContext = null, onCompleteSelection }: Accuei
         setHasSearched(true);
         setSelectedMovie(null);
         try {
-            const response = await fetch(`/api/recherche?title=${encodeURIComponent(query.trim())}`);
-            const data: unknown = await response.json();
+            const response = await fetch(`/api/recherche?title=${encodeURIComponent(query)}`);
+            const data = await response.json();
             if (!response.ok) {
                 setMovies([]);
-                setError(readErrorMessage(data));
+                setError(data.error || 'Une erreur est survenue.');
                 return;
             }
-            if (!Array.isArray(data)) {
-                setError('La réponse du serveur est invalide.');
-                return;
-            }
-            const results = data.filter(isMovie);
-            if (results.length !== data.length) {
-                setError('La réponse du serveur est invalide.');
-                return;
-            }
-            setMovies(results);
+            setMovies(data);
         }
         catch {
             setError('Impossible de contacter le serveur.');
@@ -99,14 +90,10 @@ export function Accueil({ selectionContext = null, onCompleteSelection }: Accuei
         setError(null);
         try {
             const response = await fetch(`/api/films/${movieId}`);
-            const data: unknown = await response.json();
+            const data = await response.json();
             if (!response.ok) {
                 setSelectedMovie(null);
-                setError(readErrorMessage(data));
-                return;
-            }
-            if (!isMovie(data)) {
-                setError('La réponse du serveur est invalide.');
+                setError(data.error || 'Une erreur est survenue.');
                 return;
             }
             setSelectedMovie(data);
@@ -128,7 +115,7 @@ export function Accueil({ selectionContext = null, onCompleteSelection }: Accuei
         setLoading(true);
         setError(null);
         try {
-            const response = await fetch(`/api/soiree/${selectionContext.soireeId}/proposal`, { //chemin a changer quand DB existera
+            const response = await fetch(`/api/soiree/${selectionContext.soireeId}/choix`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -136,12 +123,12 @@ export function Accueil({ selectionContext = null, onCompleteSelection }: Accuei
                     filmId: movie.id,
                     title: movie.title,
                     year: movie.year,
-                    poster: movie.poster
+                    poster: movie.poster,
                 }),
             });
-            const data: unknown = await response.json();
+            const data = await response.json();
             if (!response.ok) {
-                setError(readErrorMessage(data));
+                setError(data.error || 'Une erreur est survenue.');
                 return;
             }
             setSelectedMovie(null);
@@ -156,7 +143,7 @@ export function Accueil({ selectionContext = null, onCompleteSelection }: Accuei
     }
 
     return (
-        <section className="content film-search">
+        <div className="accueil">
             <p className="eyebrow">CATALOGUE TMDB</p>
             <h1>Rechercher un film</h1>
             {selectionContext && (
@@ -165,19 +152,19 @@ export function Accueil({ selectionContext = null, onCompleteSelection }: Accuei
                 </p>
             )}
 
-            <form className="film-search-form" onSubmit={handleSearch}>
-                <input id="query" type="search" placeholder="Titre du film" required value={query} onChange={(e) => setQuery(e.target.value)} />
-                <button className="button" type="submit" disabled={loading}>Rechercher</button>
+            <form onSubmit={handleSearch}>
+                <input id="query" type="text" placeholder="Rechercher un film" value={query} onChange={(e) => setQuery(e.target.value)} />
+                <button type="submit" disabled={loading}>Rechercher</button>
             </form>
 
-            {loading && <p className="state-message">Chargement des films…</p>}
-            {error && <p className="error-message" role="alert">{error}</p>}
+            {loading && <p>Chargement des films…</p>}
+            {error && <p className="error">{error}</p>}
             {hasSearched && !loading && !error && movies.length === 0 && (
-                <p className="state-message">Aucun film trouvé.</p>
+                <p>Aucun film trouvé.</p>
             )}
             {!loading && !error && selectedMovie === null && (
                 <section>
-                    <div className="movies film-grid">
+                    <div className="movies">
                         {movies.map((movie) => (
                             <FilmCard key={movie.id} movie={movie} onSelect={() => handleMovieSelection(movie.id)} onValidate={selectionContext ? () => handleValidateMovie(movie) : undefined} />
                         ))}
@@ -198,39 +185,14 @@ export function Accueil({ selectionContext = null, onCompleteSelection }: Accuei
                     <p>{selectedMovie.duration || null}</p>
                     <p>{selectedMovie.genres || null}</p>
                     <p>{selectedMovie.overview || 'Aucun résumé disponible'}</p>
-                    <div className="hero-actions">
-                        <button className="button button-secondary" type="button" onClick={() => setSelectedMovie(null)}>
+                    <button type="button" onClick={() => setSelectedMovie(null)}>
                         Retour aux résultats
-                        </button>
-                        {selectionContext && (
-                            <button className="button" type="button" onClick={() => handleValidateMovie(selectedMovie)}>
-                                Choisir ce film
-                            </button>
-                        )}
-                    </div>
+                    </button>
                 </section>
             )}
-            <p className="tmdb-attribution">This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
-        </section>
+            <footer>
+                <p>This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
+            </footer>
+        </div>
     );
-}
-
-function readErrorMessage(value: unknown): string {
-    if (typeof value === 'object' && value !== null && 'error' in value && typeof value.error === 'string') {
-        return value.error;
-    }
-    return 'Une erreur est survenue.';
-}
-
-function isMovie(value: unknown): value is Movie {
-    return typeof value === 'object' &&
-        value !== null &&
-        'id' in value &&
-        typeof value.id === 'number' &&
-        'title' in value &&
-        typeof value.title === 'string' &&
-        'year' in value &&
-        typeof value.year === 'string' &&
-        'poster' in value &&
-        (typeof value.poster === 'string' || value.poster === null);
 }

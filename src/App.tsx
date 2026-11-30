@@ -21,7 +21,7 @@ type Proposal = {
     title: string;
     year: string;
     poster: string | null;
-    memberId: number;
+    personneId: number;
     memberName: string;
     votes: { memberId: number; choice: VoteChoice }[];
 };
@@ -98,7 +98,7 @@ export default function App() {
     }, []);
 
     function navigate(page: Route['page']) {
-        window.location.hash = `/${page}`;
+        window.location.hash = page === 'home' ? '/' : `/${page}`;
         setRoute({ page });
     }
 
@@ -115,26 +115,58 @@ export default function App() {
 
     return (
         <div className="app-shell">
-            <header className="site-header">
-                <a className="brand" href="#/" onClick={() => setRoute({ page: 'home' })}>
-                    <span className="brand-mark" aria-hidden="true">M</span>
-                    <span>MAKE<span className="brand-accent">u</span>MOVIE</span>
+            <nav className="menu" aria-label="Menu principal">
+                <a
+                    href="#/"
+                    aria-current={route.page === 'home' ? 'page' : undefined}
+                    onClick={(e) => {
+                        e.preventDefault();
+                        navigate('home');
+                    }}
+                >
+                    MAKEuMOVIE
                 </a>
-                <nav aria-label="Menu principal">
-                    <button className={route.page === 'search' ? 'nav-link active' : 'nav-link'} onClick={() => openSearch()}>
-                        Films
-                    </button>
-                    <button className={route.page === 'join' ? 'nav-link active' : 'nav-link'} onClick={() => navigate('join')}>
-                        Participer
-                    </button>
-                    <button className={route.page === 'demo' ? 'nav-link active' : 'nav-link'} onClick={() => navigate('demo')}>
-                        Démo votes
-                    </button>
-                    <button className="button button-small" onClick={() => navigate('create')}>
-                        Créer une soirée
-                    </button>
-                </nav>
-            </header>
+                <a
+                    href="#/search"
+                    aria-current={route.page === 'search' ? 'page' : undefined}
+                    onClick={(e) => {
+                        e.preventDefault();
+                        openSearch();
+                    }}
+                >
+                    Films
+                </a>
+                <a
+                    href="#/join"
+                    aria-current={route.page === 'join' || route.page === 'party' ? 'page' : undefined}
+                    onClick={(e) => {
+                        e.preventDefault();
+                        navigate('join');
+                    }}
+                >
+                    Participer
+                </a>
+                <a
+                    href="#/create"
+                    aria-current={route.page === 'create' ? 'page' : undefined}
+                    onClick={(e) => {
+                        e.preventDefault();
+                        navigate('create');
+                    }}
+                >
+                    Créer une soirée
+                </a>
+                <a
+                    href="#/demo"
+                    aria-current={route.page === 'demo' ? 'page' : undefined}
+                    onClick={(e) => {
+                        e.preventDefault();
+                        navigate('demo');
+                    }}
+                >
+                    Démo votes
+                </a>
+            </nav>
 
             <main>
                 {route.page === 'home' && <Home onCreate={() => navigate('create')} onJoin={() => navigate('join')} onSearch={() => openSearch()} />}

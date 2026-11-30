@@ -25,7 +25,7 @@ type Proposal = {
     title: string;
     year: string;
     poster: string | null;
-    memberId: number;
+    personneId: number;
     memberName: string;
     votes: { memberId: number; choice: VoteChoice }[];
 };
@@ -448,7 +448,7 @@ async function getParty(id: number): Promise<Party | undefined> {
             title: readString(row.title),
             year: readString(row.release_year),
             poster: readNullableString(row.poster),
-            memberId: readNumber(row.member_id),
+            personneId: readNumber(row.member_id),
             memberName: readString(row.member_name),
             votes: voteResult.rows
                 .filter((vote) =>
