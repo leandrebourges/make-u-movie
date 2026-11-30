@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { SoireePage } from './pages/SoireePage';
-import type { MovieForRanking, VoteChoice } from './pages/ranking';
+import { rankMovies, type MovieForRanking, type VoteChoice } from './pages/ranking';
 import { Accueil, type SelectionContext } from './pages/Accueil';
 
 type Member = {
@@ -21,8 +21,9 @@ type Proposal = {
     title: string;
     year: string;
     poster: string | null;
-    memberId: number;
+    personneId: number;
     memberName: string;
+    votes: { memberId: number; choice: VoteChoice }[];
 };
 
 type PartySummary = {
@@ -400,6 +401,48 @@ function PartyPage({
         }
     }
 
+    const rankedMovies = rankMovies(
+        (party?.proposals ?? []).map((proposal) => ({
+            id: proposal.movieId,
+            title: proposal.title,
+            releaseYear: proposal.year ? Number(proposal.year) : null,
+            votes: proposal.votes,
+        }))
+    );
+
+    async function handleVote(movieId: number, choice: VoteChoice) {
+        if (!party || !activeMember) return;
+
+        setError('');
+        setIsLoading(true);
+
+        try {
+            await apiRequest<{ ok: boolean }>(
+                `/api/soiree/${party.id}/films/${movieId}/vote`,
+                {
+                    method: 'PUT',
+                    body: JSON.stringify({
+                        memberId: activeMember.id,
+                        choice,
+                    }),
+                }
+            );
+
+            const updatedParty = await apiRequest<Party>(
+                `/api/parties/${party.id}`
+            );
+            setParty(updatedParty);
+        } catch (requestError: unknown) {
+            setError(
+                requestError instanceof Error
+                    ? requestError.message
+                    : 'Impossible d’enregistrer le vote.'
+            );
+        } finally {
+            setIsLoading(false);
+        }
+    }
+
     return (
         <section className="content narrow">
             <button className="back-link" onClick={onBack}>← Toutes les soirées</button>
@@ -446,22 +489,78 @@ function PartyPage({
                         )}
                     </div>
                     <section className="members-card proposals-card">
-                        <h2>Films proposés</h2>
-                        {party.proposals.length === 0 ? (
+                        <h2>Films proposés et classement</h2>
+
+                        {rankedMovies.length === 0 ? (
                             <p>Aucun film proposé pour le moment.</p>
                         ) : (
-                            <ul className="proposal-list">
-                                {party.proposals.map((proposal) => (
-                                    <li key={proposal.movieId}>
-                                        {proposal.poster && <img src={proposal.poster} alt="" />}
-                                        <span><strong>{proposal.title}</strong> ({proposal.year || 'année inconnue'})</span>
-                                        <small>proposé par {proposal.memberName}</small>
-                                    </li>
-                                ))}
-                            </ul>
+                            <ol className="proposal-list">
+                                {rankedMovies.map((movie, index) => {
+                                    const proposal = party.proposals.find(
+                                        (item) => item.movieId === movie.id
+                                    );
+                                    const currentVote = activeMember
+                                        ? movie.votes.find(
+                                            (vote) => vote.memberId === activeMember.id
+                                        )
+                                        : undefined;
+
+                                    return (
+                                        <li key={movie.id}>
+                                            {proposal?.poster && (
+                                                <img src={proposal.poster} alt="" />
+                                            )}
+                                            <span>
+                                                <strong>
+                                                    {index + 1}. {movie.title}
+                                                </strong>
+                                                {' '}({proposal?.year || 'année inconnue'})
+                                            </span>
+                                            <small>
+                                                proposé par {proposal?.memberName ?? 'membre inconnu'}
+                                            </small>
+                                            <p>
+                                                Score : {movie.score} — Déjà vu :{' '}
+                                                {movie.alreadySeenCount}
+                                            </p>
+
+                                            {activeMember ? (
+                                                <>
+                                                    <p>
+                                                        Ton vote :{' '}
+                                                        {currentVote?.choice ?? 'aucun'}
+                                                    </p>
+                                                    <button
+                                                        className="button"
+                                                        type="button"
+                                                        onClick={() => handleVote(movie.id, 'oui')}
+                                                    >
+                                                        Oui
+                                                    </button>
+                                                    <button
+                                                        className="button"
+                                                        type="button"
+                                                        onClick={() => handleVote(movie.id, 'non')}
+                                                    >
+                                                        Non
+                                                    </button>
+                                                    <button
+                                                        className="button"
+                                                        type="button"
+                                                        onClick={() => handleVote(movie.id, 'deja_vu')}
+                                                    >
+                                                        Déjà vu
+                                                    </button>
+                                                </>
+                                            ) : (
+                                                <p>Choisis ton prénom pour voter.</p>
+                                            )}
+                                        </li>
+                                    );
+                                })}
+                            </ol>
                         )}
-                    </section>
-                </>
+                    </section>                </>
             )}
         </section>
     );
