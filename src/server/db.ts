@@ -1,12 +1,12 @@
 import { createClient } from '@libsql/client';
 
-const isTurso = Boolean(
-    process.env.TURSO_DATABASE_URL?.trim && process.env.TURSO_AUTH_TOKEN?.trim()
-);
+const databaseUrl = process.env.TURSO_DATABASE_URL?.trim();
+const authToken = process.env.TURSO_AUTH_TOKEN?.trim();
+const isTurso = Boolean(databaseUrl && authToken);
 
 export const db = createClient({
-    url: isTurso ? process.env.TURSO_DATABASE_URL! : 'file:local.db',
-    authToken: isTurso ? process.env.TURSO_AUTH_TOKEN : undefined,
+    url: isTurso ? databaseUrl! : 'file:local.db',
+    authToken: isTurso ? authToken : undefined
 });
 
 export const baseType = isTurso ? 'Turso' : 'fichier local';

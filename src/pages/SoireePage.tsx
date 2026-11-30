@@ -37,7 +37,7 @@ export function SoireePage({
     const rankedMovies = rankMovies(movies);
 
     return (
-        <main>
+        <div className="demo-voting">
             <h1>{name}</h1>
             <p>Date : <time>{date}</time></p>
 
@@ -122,6 +122,6 @@ export function SoireePage({
                     </ol>
                 )}
             </section>
-        </main>
+        </div>
     );
 }
