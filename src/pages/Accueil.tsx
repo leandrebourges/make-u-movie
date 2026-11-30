@@ -119,8 +119,8 @@ export function Accueil({ selectionContext = null, onCompleteSelection }: Accuei
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
-                    memberId: selectionContext.personneId,
-                    movieId: movie.id,
+                    personneId: selectionContext.personneId,
+                    filmId: movie.id,
                     title: movie.title,
                     year: movie.year,
                     poster: movie.poster,

@@ -25,7 +25,7 @@ type Proposal = {
     title: string;
     year: string;
     poster: string | null;
-    memberId: number;
+    personneId: number;
     memberName: string;
 };
 
@@ -394,7 +394,7 @@ async function getParty(id: number): Promise<Party | undefined> {
             title: readString(row.title),
             year: readString(row.release_year),
             poster: readNullableString(row.poster),
-            memberId: readNumber(row.member_id),
+            personneId: readNumber(row.member_id),
             memberName: readString(row.member_name)
         }))
     };
@@ -560,8 +560,8 @@ app.get('/api/films/:id', async (request, response) => {
         const runtime = typeof movie.runtime === 'number' && movie.runtime > 0 ? movie.runtime : 0;
         const hours = Math.floor(runtime / 60);
         const minutes = runtime % 60;
-            const genres = Array.isArray(movie.genres)
-                ? movie.genres.filter(isRecord).map((genre) => genre.name).filter((name): name is string => typeof name === 'string').join(', ')
+        const genres = Array.isArray(movie.genres)
+            ? movie.genres.filter(isRecord).map((genre) => genre.name).filter((name): name is string => typeof name === 'string').join(', ')
             : null;
 
         response.json({
