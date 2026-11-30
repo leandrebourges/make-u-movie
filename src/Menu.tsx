@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Accueil } from './pages/Accueil';
-import { SoireePage } from './client/SoireePage';
-import type { MovieForRanking, VoteChoice } from './client/ranking';
+import { SoireePage } from './pages/SoireePage';
+import type { MovieForRanking, VoteChoice } from './pages/ranking';
 
 function SoireeDemo() {
     const members = [

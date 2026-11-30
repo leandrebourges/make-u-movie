@@ -2,7 +2,7 @@ import {
     rankMovies,
     type MovieForRanking,
     type VoteChoice,
-} from './ranking';
+} from '../pages/ranking';
 
 type Member = {
     id: number;
