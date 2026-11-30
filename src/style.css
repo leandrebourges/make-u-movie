@@ -136,3 +136,10 @@ form {
     gap: 10px;
     margin-bottom: 24px;
 }
+
+.member-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}

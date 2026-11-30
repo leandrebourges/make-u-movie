@@ -416,8 +416,7 @@ function PartyPage({
                         <div className="member-list">
                             {party.members.map((member) => (
                                 <span className={activeMember?.id === member.id ? 'member-chip selected' : 'member-chip'} key={member.id}>
-                                    <span className="avatar">{member.name.slice(0, 1).toLocaleUpperCase('fr')}</span>
-                                    {member.name}
+                                    {member.name.slice(0, 1).toLocaleUpperCase('fr') + member.name.slice(1).toLocaleLowerCase('fr')}
                                 </span>
                             ))}
                         </div>
