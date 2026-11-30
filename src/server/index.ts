@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,7 +16,7 @@ const clientBuildDirectory = resolve(currentDirectory, '../../dist');
 app.use(express.json({ limit: '16kb' }));
 
 type Member = {
-    id: string;
+    id: number;
     name: string;
 };
 
@@ -26,12 +25,12 @@ type Proposal = {
     title: string;
     year: string;
     poster: string | null;
-    memberId: string;
+    memberId: number;
     memberName: string;
 };
 
 type Party = {
-    id: string;
+    id: number;
     name: string;
     date: string;
     members: Member[];
@@ -56,9 +55,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 async function initializeDatabase(): Promise<void> {
     await db.execute('PRAGMA foreign_keys = ON');
+
+    if (await tableExists('parties') && await schemaNeedsIntegerIds()) {
+        await migrateToIntegerIds();
+    }
+
     await db.execute(`
         CREATE TABLE IF NOT EXISTS parties (
-            id TEXT PRIMARY KEY,
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
             name TEXT NOT NULL,
             event_date TEXT NOT NULL,
             created_at TEXT NOT NULL
@@ -66,17 +70,17 @@ async function initializeDatabase(): Promise<void> {
     `);
     await db.execute(`
         CREATE TABLE IF NOT EXISTS members (
-            id TEXT PRIMARY KEY,
-            party_id TEXT NOT NULL REFERENCES parties(id) ON DELETE CASCADE,
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            party_id INTEGER NOT NULL REFERENCES parties(id) ON DELETE CASCADE,
             name TEXT NOT NULL COLLATE NOCASE,
             UNIQUE (party_id, name)
         )
     `);
     await db.execute(`
         CREATE TABLE IF NOT EXISTS party_movies (
-            party_id TEXT NOT NULL REFERENCES parties(id) ON DELETE CASCADE,
+            party_id INTEGER NOT NULL REFERENCES parties(id) ON DELETE CASCADE,
             tmdb_movie_id INTEGER NOT NULL,
-            member_id TEXT NOT NULL REFERENCES members(id),
+            member_id INTEGER NOT NULL REFERENCES members(id),
             title TEXT NOT NULL,
             release_year TEXT NOT NULL,
             poster TEXT,
@@ -84,6 +88,142 @@ async function initializeDatabase(): Promise<void> {
             PRIMARY KEY (party_id, tmdb_movie_id)
         )
     `);
+}
+
+async function tableExists(name: string): Promise<boolean> {
+    const result = await db.execute({
+        sql: "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+        args: [name]
+    });
+    return result.rows.length > 0;
+}
+
+async function schemaNeedsIntegerIds(): Promise<boolean> {
+    const integerIdColumns = new Map([
+        ['parties', ['id']],
+        ['members', ['id', 'party_id']],
+        ['party_movies', ['party_id', 'member_id']]
+    ]);
+
+    for (const [table, columns] of integerIdColumns) {
+        if (!(await tableExists(table))) continue;
+        const info = await db.execute(`PRAGMA table_info(${table})`);
+        for (const columnName of columns) {
+            const column = info.rows.find((row) => row.name === columnName);
+            if (!column || String(column.type).toUpperCase() !== 'INTEGER') return true;
+        }
+    }
+    return false;
+}
+
+async function migrateToIntegerIds(): Promise<void> {
+    const partyRows = (await db.execute(
+        'SELECT id, name, event_date, created_at FROM parties ORDER BY rowid'
+    )).rows;
+    const memberRows = await tableExists('members')
+        ? (await db.execute('SELECT id, party_id, name FROM members ORDER BY rowid')).rows
+        : [];
+    const proposalRows = await tableExists('party_movies')
+        ? (await db.execute(`
+            SELECT party_id, tmdb_movie_id, member_id, title, release_year, poster, created_at
+            FROM party_movies
+            ORDER BY rowid
+        `)).rows
+        : [];
+
+    const partyIds = new Map<string, number>();
+    partyRows.forEach((row, index) => partyIds.set(readIdentifier(row.id), index + 1));
+    const memberIds = new Map<string, number>();
+    memberRows.forEach((row, index) => memberIds.set(readIdentifier(row.id), index + 1));
+
+    const transaction = await db.transaction('write');
+    try {
+        await transaction.execute(`
+            CREATE TABLE parties_integer (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                event_date TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+        `);
+        await transaction.execute(`
+            CREATE TABLE members_integer (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                party_id INTEGER NOT NULL REFERENCES parties_integer(id) ON DELETE CASCADE,
+                name TEXT NOT NULL COLLATE NOCASE,
+                UNIQUE (party_id, name)
+            )
+        `);
+        await transaction.execute(`
+            CREATE TABLE party_movies_integer (
+                party_id INTEGER NOT NULL REFERENCES parties_integer(id) ON DELETE CASCADE,
+                tmdb_movie_id INTEGER NOT NULL,
+                member_id INTEGER NOT NULL REFERENCES members_integer(id),
+                title TEXT NOT NULL,
+                release_year TEXT NOT NULL,
+                poster TEXT,
+                created_at TEXT NOT NULL,
+                PRIMARY KEY (party_id, tmdb_movie_id)
+            )
+        `);
+
+        const statements = [
+            ...partyRows.map((row, index) => ({
+                sql: 'INSERT INTO parties_integer (id, name, event_date, created_at) VALUES (?, ?, ?, ?)',
+                args: [index + 1, readString(row.name), readString(row.event_date), readString(row.created_at)]
+            })),
+            ...memberRows.map((row, index) => {
+                const partyId = partyIds.get(readIdentifier(row.party_id));
+                if (partyId === undefined) throw new Error('Un membre référence une soirée absente.');
+                return {
+                    sql: 'INSERT INTO members_integer (id, party_id, name) VALUES (?, ?, ?)',
+                    args: [index + 1, partyId, readString(row.name)]
+                };
+            }),
+            ...proposalRows.map((row) => {
+                const partyId = partyIds.get(readIdentifier(row.party_id));
+                const memberId = memberIds.get(readIdentifier(row.member_id));
+                if (partyId === undefined || memberId === undefined) {
+                    throw new Error('Une proposition référence une soirée ou un membre absent.');
+                }
+                return {
+                    sql: `
+                        INSERT INTO party_movies_integer
+                            (party_id, tmdb_movie_id, member_id, title, release_year, poster, created_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?)
+                    `,
+                    args: [
+                        partyId,
+                        readNumber(row.tmdb_movie_id),
+                        memberId,
+                        readString(row.title),
+                        readString(row.release_year),
+                        readNullableString(row.poster),
+                        readString(row.created_at)
+                    ]
+                };
+            })
+        ];
+
+        if (statements.length > 0) await transaction.batch(statements);
+        await transaction.execute('DROP TABLE IF EXISTS party_movies');
+        await transaction.execute('DROP TABLE IF EXISTS members');
+        await transaction.execute('DROP TABLE parties');
+        await transaction.execute('ALTER TABLE parties_integer RENAME TO parties');
+        await transaction.execute('ALTER TABLE members_integer RENAME TO members');
+        await transaction.execute('ALTER TABLE party_movies_integer RENAME TO party_movies');
+        await transaction.commit();
+    } catch (error) {
+        await transaction.rollback();
+        throw error;
+    }
+}
+
+function readIdentifier(value: unknown): string {
+    if (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'bigint') {
+        throw new Error('La base contient un identifiant invalide.');
+    }
+    return String(value);
 }
 
 const databaseReady = initializeDatabase();
@@ -138,7 +278,7 @@ function readPartyInput(body: unknown): { name: string; date: string; members: s
 }
 
 function readProposalInput(body: unknown): {
-    memberId: string;
+    memberId: number;
     movieId: number;
     title: string;
     year: string;
@@ -148,13 +288,13 @@ function readProposalInput(body: unknown): {
         throw new HttpError(400, 'Le corps de la requête doit être un objet JSON.');
     }
 
-    const memberId = typeof body.personneId === 'string' ? body.personneId : '';
+    const memberId = body.personneId;
     const movieId = body.filmId;
     const title = typeof body.title === 'string' ? body.title.trim() : '';
     const year = typeof body.year === 'string' ? body.year : '';
     const poster = body.poster === null || typeof body.poster === 'string' ? body.poster : undefined;
 
-    if (!memberId || memberId.length > 64) {
+    if (typeof memberId !== 'number' || !Number.isSafeInteger(memberId) || memberId <= 0) {
         throw new HttpError(400, 'Le membre choisi est invalide.');
     }
     if (typeof movieId !== 'number' || !Number.isSafeInteger(movieId) || movieId <= 0) {
@@ -197,13 +337,25 @@ function readNullableString(value: unknown): string | null {
 }
 
 function readNumber(value: unknown): number {
-    if ((typeof value !== 'number' && typeof value !== 'bigint') || !Number.isFinite(Number(value))) {
+    if (
+        (typeof value !== 'number' && typeof value !== 'bigint') ||
+        !Number.isSafeInteger(Number(value))
+    ) {
         throw new Error('La base contient une valeur numérique invalide.');
     }
     return Number(value);
 }
 
-async function getParty(id: string): Promise<Party | undefined> {
+function readPathId(value: string): number {
+    if (!/^[1-9]\d*$/.test(value)) {
+        throw new HttpError(400, 'Identifiant invalide.');
+    }
+    const id = Number(value);
+    if (!Number.isSafeInteger(id)) throw new HttpError(400, 'Identifiant invalide.');
+    return id;
+}
+
+async function getParty(id: number): Promise<Party | undefined> {
     const partyResult = await db.execute({
         sql: 'SELECT id, name, event_date FROM parties WHERE id = ?',
         args: [id]
@@ -230,11 +382,11 @@ async function getParty(id: string): Promise<Party | undefined> {
     ]);
 
     return {
-        id: readString(partyRow.id),
+        id: readNumber(partyRow.id),
         name: readString(partyRow.name),
         date: readString(partyRow.event_date),
         members: memberResult.rows.map((row) => ({
-            id: readString(row.id),
+            id: readNumber(row.id),
             name: readString(row.name)
         })),
         proposals: proposalResult.rows.map((row) => ({
@@ -242,7 +394,7 @@ async function getParty(id: string): Promise<Party | undefined> {
             title: readString(row.title),
             year: readString(row.release_year),
             poster: readNullableString(row.poster),
-            memberId: readString(row.member_id),
+            memberId: readNumber(row.member_id),
             memberName: readString(row.member_name)
         }))
     };
@@ -267,7 +419,7 @@ app.get('/api/parties', async (_request, response) => {
     `);
 
     response.json(result.rows.map((row) => ({
-        id: readString(row.id),
+        id: readNumber(row.id),
         name: readString(row.name),
         date: readString(row.event_date),
         memberCount: readNumber(row.member_count)
@@ -276,33 +428,39 @@ app.get('/api/parties', async (_request, response) => {
 
 app.post('/api/parties', async (request: Request, response: ExpressResponse) => {
     const input = readPartyInput(request.body);
-    const partyId = randomUUID();
     const createdAt = new Date().toISOString();
-    const statements = [
-        {
-            sql: 'INSERT INTO parties (id, name, event_date, created_at) VALUES (?, ?, ?, ?)',
-            args: [partyId, input.name, input.date, createdAt]
-        },
-        ...input.members.map((name) => ({
-            sql: 'INSERT INTO members (id, party_id, name) VALUES (?, ?, ?)',
-            args: [randomUUID(), partyId, name]
-        }))
-    ];
-
-    await db.batch(statements, 'write');
+    const transaction = await db.transaction('write');
+    let partyId: number;
+    try {
+        const insertedParty = await transaction.execute({
+            sql: 'INSERT INTO parties (name, event_date, created_at) VALUES (?, ?, ?)',
+            args: [input.name, input.date, createdAt]
+        });
+        partyId = readNumber(insertedParty.lastInsertRowid);
+        for (const name of input.members) {
+            await transaction.execute({
+                sql: 'INSERT INTO members (party_id, name) VALUES (?, ?)',
+                args: [partyId, name]
+            });
+        }
+        await transaction.commit();
+    } catch (error) {
+        await transaction.rollback();
+        throw error;
+    }
     const party = await getParty(partyId);
     if (!party) throw new Error('La soirée créée est introuvable.');
     response.status(201).json(party);
 });
 
 app.get('/api/parties/:id', async (request, response) => {
-    const party = await getParty(request.params.id);
+    const party = await getParty(readPathId(request.params.id));
     if (!party) throw new HttpError(404, 'Cette soirée est introuvable.');
     response.json(party);
 });
 
 app.post('/api/soiree/:id/choix', async (request, response) => {
-    const partyId = request.params.id;
+    const partyId = readPathId(request.params.id);
     const input = readProposalInput(request.body);
     const memberResult = await db.execute({
         sql: 'SELECT id FROM members WHERE id = ? AND party_id = ?',

@@ -4,12 +4,12 @@ import type { MovieForRanking, VoteChoice } from './client/ranking';
 import { Accueil, type SelectionContext } from './pages/Accueil';
 
 type Member = {
-    id: string;
+    id: number;
     name: string;
 };
 
 type Party = {
-    id: string;
+    id: number;
     name: string;
     date: string;
     members: Member[];
@@ -21,12 +21,12 @@ type Proposal = {
     title: string;
     year: string;
     poster: string | null;
-    memberId: string;
+    memberId: number;
     memberName: string;
 };
 
 type PartySummary = {
-    id: string;
+    id: number;
     name: string;
     date: string;
     memberCount: number;
@@ -34,13 +34,16 @@ type PartySummary = {
 
 type Route = {
     page: 'home' | 'search' | 'create' | 'join' | 'party' | 'demo';
-    partyId?: string;
+    partyId?: number;
 };
 
 function readRoute(): Route {
-    const partyMatch = window.location.hash.match(/^#\/party\/([^/]+)$/);
+    const partyMatch = window.location.hash.match(/^#\/party\/(\d+)$/);
     if (partyMatch) {
-        return { page: 'party', partyId: decodeURIComponent(partyMatch[1]) };
+        const partyId = Number(partyMatch[1]);
+        if (Number.isSafeInteger(partyId) && partyId > 0) {
+            return { page: 'party', partyId };
+        }
     }
 
     const page = window.location.hash.startsWith('#/')
@@ -98,8 +101,8 @@ export default function App() {
         setRoute({ page });
     }
 
-    function openParty(id: string) {
-        window.location.hash = `/party/${encodeURIComponent(id)}`;
+    function openParty(id: number) {
+        window.location.hash = `/party/${id}`;
         setRoute({ page: 'party', partyId: id });
     }
 
@@ -180,7 +183,7 @@ function Home({ onCreate, onJoin, onSearch }: { onCreate: () => void; onJoin: ()
     );
 }
 
-function CreateParty({ onCreated }: { onCreated: (id: string) => void }) {
+function CreateParty({ onCreated }: { onCreated: (id: number) => void }) {
     const [name, setName] = useState('');
     const [date, setDate] = useState('');
     const [members, setMembers] = useState(['', '']);
@@ -264,7 +267,7 @@ function CreateParty({ onCreated }: { onCreated: (id: string) => void }) {
     );
 }
 
-function PartyList({ onOpen }: { onOpen: (id: string) => void }) {
+function PartyList({ onOpen }: { onOpen: (id: number) => void }) {
     const [parties, setParties] = useState<PartySummary[]>([]);
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState('');
@@ -315,12 +318,12 @@ function PartyPage({
     onBack,
     onSearch
 }: {
-    partyId: string;
+    partyId: number;
     onBack: () => void;
     onSearch: (party: Party, member: Member) => void;
 }) {
     const [party, setParty] = useState<Party | null>(null);
-    const [selectedMemberId, setSelectedMemberId] = useState('');
+    const [selectedMemberId, setSelectedMemberId] = useState<number | ''>('');
     const [activeMember, setActiveMember] = useState<Member | null>(null);
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState('');
@@ -336,7 +339,7 @@ function PartyPage({
             .then((result) => {
                 if (!isCurrent) return;
                 setParty(result);
-                const savedId = window.localStorage.getItem(`make-u-movie:member:${result.id}`);
+                const savedId = Number(window.localStorage.getItem(`make-u-movie:member:${result.id}`));
                 const savedMember = result.members.find((member) => member.id === savedId);
                 if (savedMember) {
                     setSelectedMemberId(savedMember.id);
@@ -357,7 +360,7 @@ function PartyPage({
         if (!member) return;
 
         try {
-            window.localStorage.setItem(`make-u-movie:member:${party.id}`, member.id);
+            window.localStorage.setItem(`make-u-movie:member:${party.id}`, String(member.id));
             setIdentityError('');
             setActiveMember(member);
         } catch {
@@ -401,7 +404,7 @@ function PartyPage({
                             <form className="identity-form" onSubmit={chooseIdentity}>
                                 <label className="field">
                                     <span>Je suis…</span>
-                                    <select onChange={(event) => setSelectedMemberId(event.target.value)} required value={selectedMemberId}>
+                                    <select onChange={(event) => setSelectedMemberId(Number(event.target.value))} required value={selectedMemberId}>
                                         <option disabled value="">Choisir un prénom</option>
                                         {party.members.map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}
                                     </select>

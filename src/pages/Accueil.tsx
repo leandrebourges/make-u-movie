@@ -18,8 +18,8 @@ type FilmCardProp = {
 }
 
 export type SelectionContext = {
-    soireeId: string;
-    personneId: string;
+    soireeId: number;
+    personneId: number;
     personneNom: string;
     soireeNom: string;
 }
@@ -128,7 +128,7 @@ export function Accueil({ selectionContext = null, onCompleteSelection }: Accuei
         setLoading(true);
         setError(null);
         try {
-            const response = await fetch(`/api/soiree/${selectionContext.soireeId}/choix`, { //chemin a changer quand DB existera
+            const response = await fetch(`/api/soiree/${selectionContext.soireeId}/choix`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
