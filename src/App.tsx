@@ -1,6 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { SoireePage } from './pages/SoireePage';
-import { rankMovies, type MovieForRanking, type VoteChoice } from './pages/ranking';
+import { rankMovies, type VoteChoice } from './pages/ranking';
 import { Accueil, type SelectionContext } from './pages/Accueil';
 import { Countdown } from './pages/Countdown';
 
@@ -35,7 +34,7 @@ type PartySummary = {
 };
 
 type Route = {
-    page: 'home' | 'search' | 'create' | 'join' | 'party' | 'demo';
+    page: 'home' | 'search' | 'create' | 'join' | 'party';
     partyId?: number;
 };
 
@@ -51,11 +50,10 @@ function readRoute(): Route {
     const page = window.location.hash.startsWith('#/')
         ? window.location.hash.slice(2)
         : window.location.hash.slice(1);
-    if (page === 'create' || page === 'join' || page === 'search' || page === 'demo') {
+    if (page === 'create' || page === 'join' || page === 'search') {
         return { page };
     }
     if (page === 'accueil') return { page: 'search' };
-    if (page === 'soiree-test') return { page: 'demo' };
 
     return { page: 'home' };
 }
@@ -157,16 +155,6 @@ export default function App() {
                 >
                     Créer une soirée
                 </a>
-                <a
-                    href="#/demo"
-                    aria-current={route.page === 'demo' ? 'page' : undefined}
-                    onClick={(e) => {
-                        e.preventDefault();
-                        navigate('demo');
-                    }}
-                >
-                    Démo votes
-                </a>
             </nav>
 
             <main>
@@ -193,14 +181,12 @@ export default function App() {
                         })}
                     />
                 )}
-                {route.page === 'demo' && <VotingDemo />}
             </main>
 
             <footer>Une soirée, quelques amis, et le bon film.</footer>
         </div>
     );
 }
-
 function Home({ onCreate, onJoin, onSearch }: { onCreate: () => void; onJoin: () => void; onSearch: () => void }) {
     return (
         <section className="hero">
@@ -576,49 +562,6 @@ function PartyPage({
                         )}
                     </section>                </>
             )}
-        </section>
-    );
-}
-
-function VotingDemo() {
-    const members = [
-        { id: 1, name: 'Alice' },
-        { id: 2, name: 'Sam' }
-    ];
-    const [activeMemberId, setActiveMemberId] = useState(1);
-    const [movies, setMovies] = useState<MovieForRanking[]>([
-        { id: 1, title: 'Film récent', releaseYear: 2026, votes: [{ memberId: 1, choice: 'oui' }] },
-        { id: 2, title: 'Film ancien', releaseYear: 2020, votes: [{ memberId: 1, choice: 'oui' }] },
-        { id: 3, title: 'Autre film', releaseYear: 2024, votes: [{ memberId: 1, choice: 'non' }] }
-    ]);
-
-    function handleVote(movieId: number, choice: VoteChoice) {
-        setMovies((currentMovies) => currentMovies.map((movie) => {
-            if (movie.id !== movieId) return movie;
-            return {
-                ...movie,
-                votes: [
-                    ...movie.votes.filter((vote) => vote.memberId !== activeMemberId),
-                    { memberId: activeMemberId, choice }
-                ]
-            };
-        }));
-    }
-
-    return (
-        <section className="content">
-            <p className="eyebrow">DÉMONSTRATION</p>
-            <h1>Votes et classement</h1>
-            <p className="section-intro">Cette page de démonstration conserve les votes uniquement en mémoire.</p>
-            <SoireePage
-                name="Soirée test"
-                date="2026-11-29"
-                members={members}
-                movies={movies}
-                activeMemberId={activeMemberId}
-                onActiveMemberChange={setActiveMemberId}
-                onVote={handleVote}
-            />
         </section>
     );
 }
