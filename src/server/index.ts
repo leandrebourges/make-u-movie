@@ -27,6 +27,14 @@ type Proposal = {
     poster: string | null;
     memberId: number;
     memberName: string;
+    votes: { memberId: number; choice: VoteChoice }[];
+};
+
+type VoteChoice = 'oui' | 'non' | 'deja_vu';
+
+type VoteInput = {
+    memberId: number;
+    choice: VoteChoice;
 };
 
 type Party = {
@@ -86,6 +94,21 @@ async function initializeDatabase(): Promise<void> {
             poster TEXT,
             created_at TEXT NOT NULL,
             PRIMARY KEY (party_id, tmdb_movie_id)
+        )
+    `);
+    await db.execute(`
+        CREATE TABLE IF NOT EXISTS votes (
+            party_id INTEGER NOT NULL,
+            tmdb_movie_id INTEGER NOT NULL,
+            member_id INTEGER NOT NULL,
+            choice TEXT NOT NULL CHECK (choice IN ('oui', 'non', 'deja_vu')),
+            PRIMARY KEY (party_id, tmdb_movie_id, member_id),
+            FOREIGN KEY (party_id, tmdb_movie_id)
+                REFERENCES party_movies(party_id, tmdb_movie_id)
+                ON DELETE CASCADE,
+            FOREIGN KEY (member_id)
+                REFERENCES members(id)
+                ON DELETE CASCADE
         )
     `);
 }
@@ -313,6 +336,25 @@ function readProposalInput(body: unknown): {
     return { memberId, movieId, title, year, poster };
 }
 
+function readVoteInput(body: unknown): VoteInput {
+    if (!isRecord(body)) {
+        throw new HttpError(400, 'Le corps de la requête doit être un objet JSON.');
+    }
+
+    const memberId = body.memberId;
+    const choice = body.choice;
+
+    if (typeof memberId !== 'number' || !Number.isSafeInteger(memberId) || memberId <= 0) {
+        throw new HttpError(400, 'Le membre choisi est invalide.');
+    }
+
+    if (choice !== 'oui' && choice !== 'non' && choice !== 'deja_vu') {
+        throw new HttpError(400, 'Le vote doit être oui, non ou déjà vu.');
+    }
+
+    return { memberId, choice };
+}
+
 function isTmdbPoster(value: string): boolean {
     try {
         const url = new URL(value);
@@ -334,6 +376,14 @@ function readString(value: unknown): string {
 function readNullableString(value: unknown): string | null {
     if (value === null) return null;
     return readString(value);
+}
+
+function readVoteChoice(value: unknown): VoteChoice {
+    if (value !== 'oui' && value !== 'non' && value !== 'deja_vu') {
+        throw new Error('La base contient un choix de vote invalide.');
+    }
+
+    return value;
 }
 
 function readNumber(value: unknown): number {
@@ -363,7 +413,7 @@ async function getParty(id: number): Promise<Party | undefined> {
     const partyRow = partyResult.rows[0];
     if (!partyRow) return undefined;
 
-    const [memberResult, proposalResult] = await Promise.all([
+    const [memberResult, proposalResult, voteResult] = await Promise.all([
         db.execute({
             sql: 'SELECT id, name FROM members WHERE party_id = ? ORDER BY rowid',
             args: [id]
@@ -377,6 +427,10 @@ async function getParty(id: number): Promise<Party | undefined> {
                 WHERE pm.party_id = ?
                 ORDER BY pm.created_at DESC
             `,
+            args: [id]
+        }),
+        db.execute({
+            sql: 'SELECT tmdb_movie_id, member_id, choice FROM votes WHERE party_id = ?',
             args: [id]
         })
     ]);
@@ -395,7 +449,15 @@ async function getParty(id: number): Promise<Party | undefined> {
             year: readString(row.release_year),
             poster: readNullableString(row.poster),
             memberId: readNumber(row.member_id),
-            memberName: readString(row.member_name)
+            memberName: readString(row.member_name),
+            votes: voteResult.rows
+                .filter((vote) =>
+                    readNumber(vote.tmdb_movie_id) === readNumber(row.tmdb_movie_id)
+                )
+                .map((vote) => ({
+                    memberId: readNumber(vote.member_id),
+                    choice: readVoteChoice(vote.choice)
+                }))
         }))
     };
 }
@@ -494,6 +556,42 @@ app.post('/api/soiree/:id/choix', async (request, response) => {
     response.status(201).json({ ok: true });
 });
 
+app.put('/api/soiree/:id/films/:movieId/vote', async (request, response) => {
+    const partyId = readPathId(request.params.id);
+    const movieId = readPathId(request.params.movieId);
+    const input = readVoteInput(request.body);
+
+    const memberResult = await db.execute({
+        sql: 'SELECT id FROM members WHERE id = ? AND party_id = ?',
+        args: [input.memberId, partyId]
+    });
+
+    if (memberResult.rows.length === 0) {
+        throw new HttpError(400, 'Ce membre ne fait pas partie de cette soirée.');
+    }
+
+    const proposalResult = await db.execute({
+        sql: 'SELECT tmdb_movie_id FROM party_movies WHERE party_id = ? AND tmdb_movie_id = ?',
+        args: [partyId, movieId]
+    });
+
+    if (proposalResult.rows.length === 0) {
+        throw new HttpError(404, 'Ce film n’est pas proposé dans cette soirée.');
+    }
+
+    await db.execute({
+        sql: `
+            INSERT INTO votes (party_id, tmdb_movie_id, member_id, choice)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT (party_id, tmdb_movie_id, member_id)
+            DO UPDATE SET choice = excluded.choice
+        `,
+        args: [partyId, movieId, input.memberId, input.choice]
+    });
+
+    response.json({ ok: true });
+});
+
 async function fetchTmdb(endpoint: string) {
     const token = process.env.TMDB_TOKEN?.trim();
     if (!token) {
@@ -560,8 +658,8 @@ app.get('/api/films/:id', async (request, response) => {
         const runtime = typeof movie.runtime === 'number' && movie.runtime > 0 ? movie.runtime : 0;
         const hours = Math.floor(runtime / 60);
         const minutes = runtime % 60;
-            const genres = Array.isArray(movie.genres)
-                ? movie.genres.filter(isRecord).map((genre) => genre.name).filter((name): name is string => typeof name === 'string').join(', ')
+        const genres = Array.isArray(movie.genres)
+            ? movie.genres.filter(isRecord).map((genre) => genre.name).filter((name): name is string => typeof name === 'string').join(', ')
             : null;
 
         response.json({
