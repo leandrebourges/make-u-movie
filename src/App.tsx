@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { SoireePage } from './pages/SoireePage';
 import { rankMovies, type MovieForRanking, type VoteChoice } from './pages/ranking';
 import { Accueil, type SelectionContext } from './pages/Accueil';
+import { Countdown } from './pages/Countdown';
 
 type Member = {
     id: number;
@@ -361,12 +362,14 @@ function PartyPage({
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState('');
     const [identityError, setIdentityError] = useState('');
+    const [isClosed, setIsClosed] = useState(false);
 
     useEffect(() => {
         let isCurrent = true;
         setIsLoading(true);
         setError('');
         setParty(null);
+        setIsClosed(false);
         setActiveMember(null);
         apiRequest<Party>(`/api/parties/${encodeURIComponent(partyId)}`)
             .then((result) => {
@@ -453,6 +456,7 @@ function PartyPage({
                     <p className="eyebrow">SOIRÉE CINÉ</p>
                     <h1>{party.name}</h1>
                     <p className="section-intro">{formatDate(party.date)} <span className="separator">·</span> {party.members.length} membres</p>
+                    <Countdown eventDate={party.date} onExpire={() => setIsClosed(true)} />
                     <div className="members-card">
                         <h2>Qui es-tu ?</h2>
                         <p>Choisis ton prénom parmi les membres de cette soirée.</p>
@@ -470,9 +474,12 @@ function PartyPage({
                                     Tu participes en tant que <strong>{activeMember.name}</strong>.
                                     <button className="text-button" onClick={() => setActiveMember(null)}>Changer</button>
                                 </div>
-                                <button className="button proposal-button" onClick={() => onSearch(party, activeMember)}>
-                                    Rechercher un film pour cette soirée
-                                </button>
+                                {!isClosed && (
+                                    <button className="button proposal-button" onClick={() => onSearch(party, activeMember)}>
+                                        Rechercher un film pour cette soirée
+                                    </button>
+                                )}
+
                             </>
                         ) : (
                             <form className="identity-form" onSubmit={chooseIdentity}>
@@ -515,6 +522,9 @@ function PartyPage({
                                                     {index + 1}. {movie.title}
                                                 </strong>
                                                 {' '}({proposal?.year || 'année inconnue'})
+                                                {isClosed && index === 0 && (
+                                                    <span className="winner-badge"> Film gagnant !</span>
+                                                )}
                                             </span>
                                             <small>
                                                 proposé par {proposal?.memberName ?? 'membre inconnu'}
@@ -533,7 +543,9 @@ function PartyPage({
                                                     <button
                                                         className="button"
                                                         type="button"
-                                                        onClick={() => handleVote(movie.id, 'oui')}
+                                                        onClick={() => handleVote(movie.id, 'oui')
+                                                        }
+                                                        disabled={isClosed}
                                                     >
                                                         Oui
                                                     </button>
@@ -541,6 +553,7 @@ function PartyPage({
                                                         className="button"
                                                         type="button"
                                                         onClick={() => handleVote(movie.id, 'non')}
+                                                        disabled={isClosed}
                                                     >
                                                         Non
                                                     </button>
@@ -548,6 +561,7 @@ function PartyPage({
                                                         className="button"
                                                         type="button"
                                                         onClick={() => handleVote(movie.id, 'deja_vu')}
+                                                        disabled={isClosed}
                                                     >
                                                         Déjà vu
                                                     </button>

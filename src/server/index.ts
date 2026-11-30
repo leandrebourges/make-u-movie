@@ -521,9 +521,21 @@ app.get('/api/parties/:id', async (request, response) => {
     response.json(party);
 });
 
+function isVotingClosed(eventDate: string): boolean {
+    const partyMidnight = new Date(`${eventDate}T00:00:00`);
+    const deadlineMs = partyMidnight.getTime() - 60 * 1000;
+    return Date.now() >= deadlineMs;
+}
 app.post('/api/soiree/:id/choix', async (request, response) => {
     const partyId = readPathId(request.params.id);
     const input = readProposalInput(request.body);
+    const party = await getParty(partyId);
+    if (!party) {
+        throw new HttpError(404, 'Cette soirée est introuvable.');
+    }
+    if (isVotingClosed(party.date)) {
+        throw new HttpError(400, 'La date limite est dépassée, les propositions sont closes.');
+    }
     const memberResult = await db.execute({
         sql: 'SELECT id FROM members WHERE id = ? AND party_id = ?',
         args: [input.memberId, partyId]
